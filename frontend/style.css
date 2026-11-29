@@ -1923,6 +1923,7 @@ body.activity-page {
 }
 
 
+
 .folder-size {
     display: inline-flex;
     flex-wrap: nowrap;
@@ -2015,7 +2016,6 @@ body.activity-page {
 .media-meta-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0;
     margin: 4px 0 8px;
 }
 
@@ -2046,10 +2046,6 @@ body.activity-page {
 
 .media-track-card {
     margin: 4px 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
 }
 
 .media-track-card > strong {
@@ -2112,19 +2108,13 @@ body.activity-page {
     display: block;
 }
 
-/* Narrow screens */
 @media (max-width: 480px) {
-    .media-meta-grid {
-        grid-template-columns: minmax(0, 1fr);
+    .media-meta-row {
+        gap: 6px;
     }
 }
 
-
-/* ==========================================================================
-   File card popup (fileMenuOverlay) + generic dialogs
-   Pinned header (title + X) and footer (Cancel); only the middle scrolls.
-   Collapsed, the card looks like the original compact one.
-   ========================================================================== */
+/* File popup and generic dialogs */
 .overlay {
     height: 100dvh;
     padding: 1rem;
@@ -2143,7 +2133,6 @@ body.activity-page {
     transition: max-width 0.25s ease;
 }
 
-/* Widen a little while the media details are open */
 .file-menu-modal:has(.media-collapse[open]) {
     max-width: 440px;
 }
@@ -2164,7 +2153,7 @@ body.activity-page {
     scrollbar-width: thin;
 }
 
-/* Collapsible media metadata (closed by default) */
+/* Collapsible media metadata */
 .media-collapse {
     margin-top: 0.1rem;
     border-top: 1px solid var(--grey-3);
@@ -2210,7 +2199,6 @@ body.activity-page {
     transform: rotate(180deg);
 }
 
-/* The open panel has its own capped scroll so the buttons below stay in reach */
 .media-collapse .media-inspector {
     margin-top: 0;
     padding-top: 0;
@@ -2219,6 +2207,16 @@ body.activity-page {
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
+}
+
+.media-collapse .media-meta-row span,
+.media-collapse .media-meta-row strong {
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+.media-collapse .media-meta-row strong {
+    font-size: 0.8rem;
 }
 
 @media (max-height: 520px) {

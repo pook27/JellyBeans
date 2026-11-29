@@ -371,43 +371,16 @@ async function openMenu(path, name) {
                 const media = data.media;
 
                 const details = `
-        ${row('Container', media.container)}
         ${row('Duration', media.duration)}
-        ${row('File size', media.size)}
-        ${row('Overall bitrate', media.bitrate)}
-        ${media.subtitles?.length
-                        ? row('Subtitle tracks', media.subtitles.length)
-                        : ''}
+        ${row('Bitrate', media.bitrate)}
     `;
 
                 const video = media.video
                     ? `
-            ${row('Codec', media.video.codec)}
             ${row('Resolution', media.video.resolution)}
-            ${row('Framerate', media.video.framerate)}
-            ${row('Bitrate', media.video.bitrate)}
+            ${row('Frame rate', media.video.framerate)}
         `
                     : '<p class="media-inspector-note">No video stream information available.</p>';
-
-                let audio = '';
-
-                if (media.audio?.length) {
-                    media.audio.forEach((track, i) => {
-                        audio += `
-                <div class="media-track-card">
-                    <strong>Track ${i + 1}</strong>
-                    <div class="media-meta-grid">
-                        ${row('Codec', track.codec)}
-                        ${row('Language', track.language)}
-                        ${row('Channels', track.channels)}
-                        ${row('Bitrate', track.bitrate)}
-                    </div>
-                </div>
-            `;
-                    });
-                } else {
-                    audio = '<p class="media-inspector-note">No audio tracks found.</p>';
-                }
 
                 html += `
         <details class="media-collapse">
@@ -417,38 +390,9 @@ async function openMenu(path, name) {
                 <i class="bi bi-chevron-down media-collapse-chevron" aria-hidden="true"></i>
             </summary>
             <section class="media-inspector">
-            <div class="media-tab-bar" role="tablist">
-                <button type="button"
-                    class="media-tab active"
-                    onclick="switchMediaTab('details', this)">
-                    Media Details
-                </button>
-
-                <button type="button"
-                    class="media-tab"
-                    onclick="switchMediaTab('video', this)">
-                    Video
-                </button>
-
-                <button type="button"
-                    class="media-tab"
-                    onclick="switchMediaTab('audio', this)">
-                    Audio Tracks
-                </button>
-            </div>
-
-            <div class="media-tab-panel active" data-media-panel="details">
-                <div class="media-meta-grid">${details}</div>
-            </div>
-
-            <div class="media-tab-panel" data-media-panel="video">
-                <div class="media-meta-grid">${video}</div>
-            </div>
-
-            <div class="media-tab-panel" data-media-panel="audio">
-                ${audio}
-            </div>
-        </section>
+            <div class="media-meta-grid">${video}</div>
+            <div class="media-meta-grid">${details}</div>
+                    </section>
         </details>
     `;
             } else if (
