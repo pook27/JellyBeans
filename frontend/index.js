@@ -354,6 +354,116 @@ async function openMenu(path, name) {
             if (data.dimensions) html += `<b>Resolution:</b> ${data.dimensions}<br>`;
             if (data.words) html += `<b>Word Count:</b> ${data.words} words<br>`;
 
+
+            if (data.media) {
+                const esc = value => String(value ?? '—').replace(/[&<>"']/g, c => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;',
+                    '"': '&quot;', "'": '&#39;'
+                }[c]));
+
+                const row = (label, value) => `
+        <div class="media-meta-row">
+            <span>${esc(label)}</span>
+            <strong>${esc(value)}</strong>
+        </div>
+    `;
+
+                const media = data.media;
+
+                const details = `
+        ${row('Container', media.container)}
+        ${row('Duration', media.duration)}
+        ${row('File size', media.size)}
+        ${row('Overall bitrate', media.bitrate)}
+        ${media.subtitles?.length
+                        ? row('Subtitle tracks', media.subtitles.length)
+                        : ''}
+    `;
+
+                const video = media.video
+                    ? `
+            ${row('Codec', media.video.codec)}
+            ${row('Resolution', media.video.resolution)}
+            ${row('Framerate', media.video.framerate)}
+            ${row('Bitrate', media.video.bitrate)}
+        `
+                    : '<p class="media-inspector-note">No video stream information available.</p>';
+
+                let audio = '';
+
+                if (media.audio?.length) {
+                    media.audio.forEach((track, i) => {
+                        audio += `
+                <div class="media-track-card">
+                    <strong>Track ${i + 1}</strong>
+                    <div class="media-meta-grid">
+                        ${row('Codec', track.codec)}
+                        ${row('Language', track.language)}
+                        ${row('Channels', track.channels)}
+                        ${row('Bitrate', track.bitrate)}
+                    </div>
+                </div>
+            `;
+                    });
+                } else {
+                    audio = '<p class="media-inspector-note">No audio tracks found.</p>';
+                }
+
+                html += `
+        <details class="media-collapse">
+            <summary>
+                <i class="bi bi-film" aria-hidden="true"></i>
+                <span>Media details</span>
+                <i class="bi bi-chevron-down media-collapse-chevron" aria-hidden="true"></i>
+            </summary>
+            <section class="media-inspector">
+            <div class="media-tab-bar" role="tablist">
+                <button type="button"
+                    class="media-tab active"
+                    onclick="switchMediaTab('details', this)">
+                    Media Details
+                </button>
+
+                <button type="button"
+                    class="media-tab"
+                    onclick="switchMediaTab('video', this)">
+                    Video
+                </button>
+
+                <button type="button"
+                    class="media-tab"
+                    onclick="switchMediaTab('audio', this)">
+                    Audio Tracks
+                </button>
+            </div>
+
+            <div class="media-tab-panel active" data-media-panel="details">
+                <div class="media-meta-grid">${details}</div>
+            </div>
+
+            <div class="media-tab-panel" data-media-panel="video">
+                <div class="media-meta-grid">${video}</div>
+            </div>
+
+            <div class="media-tab-panel" data-media-panel="audio">
+                ${audio}
+            </div>
+        </section>
+        </details>
+    `;
+            } else if (
+                data.mediaToolAvailable === false &&
+                /\.(mp4|mkv|mov|avi|webm|flv|wmv|m4v|mpg|mpeg|ts|m2ts)$/i.test(data.name)
+            ) {
+                html += `
+        <div class="media-inspector-note">
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+            Install ffmpeg (ffprobe) on the server to inspect video and audio tracks.
+        </div>
+    `;
+            }
+
+
             infoDiv.innerHTML = html;
         } else {
             infoDiv.innerHTML = '<span style="color: var(--danger);">Could not load file information.</span>';
@@ -361,6 +471,24 @@ async function openMenu(path, name) {
     } catch (err) {
         infoDiv.innerHTML = '<span style="color: var(--danger);">Error loading file information.</span>';
     }
+}
+
+function switchMediaTab(tab, button) {
+    const inspector = button.closest('.media-inspector');
+    if (!inspector) return;
+
+    inspector.querySelectorAll('.media-tab').forEach(tabButton => {
+        const active = tabButton === button;
+        tabButton.classList.toggle('active', active);
+        tabButton.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    inspector.querySelectorAll('.media-tab-panel').forEach(panel => {
+        panel.classList.toggle(
+            'active',
+            panel.dataset.mediaPanel === tab
+        );
+    });
 }
 
 function closeMenu() {
@@ -1261,6 +1389,229 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }, true); // <-- "true" enables the capture phase
     }
+});
+
+async function undoLastOperation() {
+    const button = document.getElementById('undoActionBtn');
+    if (button) button.disabled = true;
+    try {
+        const response = await fetch('/api/undo', { method: 'POST' });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            await openDialog({
+                title: 'Cannot Undo',
+                body: `<p class="dialog-msg">${response.status === 404 ? 'There are no reversible operations in this server session.' : (result.error || 'The operation could not be undone.')}</p>`,
+                confirmLabel: 'OK'
+            });
+            await updateUndoButton();
+            return;
+        }
+        window.location.reload();
+    } catch (error) {
+        await openDialog({ title: 'Undo Failed', body: '<p class="dialog-msg">Could not contact the server.</p>', confirmLabel: 'OK' });
+        await updateUndoButton();
+    }
+}
+
+async function updateUndoButton() {
+    const button = document.getElementById('undoActionBtn');
+    if (!button) return;
+    try {
+        const response = await fetch('/api/undo-status');
+        const state = await response.json();
+        button.disabled = !state.available;
+        button.title = state.available
+            ? `Undo most recent ${state.action}`
+            : 'No reversible move or rename in this server session';
+    } catch (_) {
+        button.disabled = true;
+    }
+}
+
+
+function initCardDragDrop() {
+    const grid = document.querySelector('.grid');
+    if (!grid) return;
+
+    const goBack = document.getElementById('goBackDropTarget');
+
+    grid.querySelectorAll('.file-card:not(.back-card)').forEach(card => {
+        card.draggable = true;
+    });
+
+    let draggedCard = null;
+    let dragPreview = null;
+
+    function clearDropTargets() {
+        grid.querySelectorAll('.drop-target').forEach(el =>
+            el.classList.remove('drop-target')
+        );
+        goBack?.classList.remove('drop-target');
+    }
+
+    function finishDrag() {
+        draggedPath = null;
+        draggedCard?.classList.remove('is-dragging');
+        draggedCard = null;
+
+        dragPreview?.remove();
+        dragPreview = null;
+
+        clearDropTargets();
+    }
+
+    function makeDragPreview(card) {
+        const icon = card.querySelector('.icon');
+        const name = card.querySelector('.file-display-name');
+
+        const preview = document.createElement('div');
+        preview.className = 'file-drag-preview';
+
+        preview.innerHTML = `
+            <span class="preview-icon">
+                ${icon ? icon.innerHTML : ''}
+            </span>
+            <span class="preview-name"></span>
+        `;
+
+        preview.querySelector('.preview-name').textContent =
+            name?.textContent || 'Moving item';
+
+        document.body.appendChild(preview);
+        return preview;
+    }
+
+    async function moveTo(destinationFolder) {
+        if (!draggedPath) return;
+
+        const source = draggedPath;
+        const name = source.split('/').pop();
+        const destination = destinationFolder
+            ? `${destinationFolder}/${name}`
+            : name;
+
+        if (destination === source) return;
+
+        // Prevent moving a directory into itself or one of its children.
+        const sourceCard = draggedCard;
+        if (
+            sourceCard?.dataset.isdir === 'true' &&
+            destinationFolder &&
+            destinationFolder.startsWith(source + '/')
+        ) return;
+
+        const confirmed = await openDialog({
+            title: 'Move item',
+            body: `<p class="dialog-msg">
+                Move <strong>${name.replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;',
+                '"': '&quot;', "'": '&#39;'
+            }[c]))}</strong> to
+                <strong>${destinationFolder || 'the root directory'}</strong>?
+            </p>`,
+            confirmLabel: 'Move'
+        });
+
+        if (confirmed) {
+            await doMoveRequest(source, destination, name);
+        }
+    }
+
+    grid.addEventListener('dragstart', event => {
+        const card = event.target.closest('.file-card:not(.back-card)');
+
+        if (!card || document.body.classList.contains('select-mode')) {
+            event.preventDefault();
+            return;
+        }
+
+        draggedCard = card;
+        draggedPath = card.dataset.path;
+
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', draggedPath);
+
+        // Use a compact preview rather than the entire file card.
+        dragPreview = makeDragPreview(card);
+        event.dataTransfer.setDragImage(dragPreview, 12, 12);
+
+        card.classList.add('is-dragging');
+    });
+
+    grid.addEventListener('dragend', finishDrag);
+
+    grid.addEventListener('dragover', event => {
+        const target = event.target.closest('.file-card[data-isdir="true"]');
+
+        if (!target || !draggedPath ||
+            target.dataset.path === draggedPath ||
+            target.dataset.path.startsWith(draggedPath + '/')) {
+            return;
+        }
+
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        clearDropTargets();
+        target.classList.add('drop-target');
+    });
+
+    grid.addEventListener('dragleave', event => {
+        const target = event.target.closest('.file-card');
+        if (target && !target.contains(event.relatedTarget)) {
+            target.classList.remove('drop-target');
+        }
+    });
+
+    grid.addEventListener('drop', async event => {
+        const target = event.target.closest('.file-card[data-isdir="true"]');
+        if (!target || !draggedPath) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const destination = target.dataset.path;
+        clearDropTargets();
+
+        await moveTo(destination);
+        finishDrag();
+    });
+
+    // Go Back is a separate drop target outside the file grid.
+    if (goBack) {
+        goBack.addEventListener('dragover', event => {
+            if (!draggedPath) return;
+
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            clearDropTargets();
+            goBack.classList.add('drop-target');
+        });
+
+        goBack.addEventListener('dragleave', event => {
+            if (!goBack.contains(event.relatedTarget)) {
+                goBack.classList.remove('drop-target');
+            }
+        });
+
+        goBack.addEventListener('drop', async event => {
+            if (!draggedPath) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            const parent = goBack.dataset.dropParent || '';
+            clearDropTargets();
+
+            await moveTo(parent);
+            finishDrag();
+        });
+    }
+}
+
+// Initialize after the grid and toolbar have been rendered.
+document.addEventListener('DOMContentLoaded', () => {
+    initCardDragDrop();
+    updateUndoButton();
 });
 
 // --- UI Toggle Functions ---

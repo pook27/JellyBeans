@@ -1921,3 +1921,308 @@ body.activity-page {
         animation: none;
     }
 }
+
+
+.folder-size {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0.3rem;
+    margin-top: 0.12rem;
+    white-space: nowrap;
+    width: max-content;
+    max-width: none;
+    color: var(--grey-1);
+    font-size: 0.68rem;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Drag and drop */
+.file-card[draggable="true"] {
+    cursor: grab;
+}
+
+.file-card.is-dragging {
+    opacity: 0.42;
+    cursor: grabbing;
+}
+
+.file-card.drop-target {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+    background: var(--blue-light);
+}
+
+.file-drag-preview {
+    position: fixed;
+    top: -1000px;
+    left: -1000px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.8rem;
+    max-width: 240px;
+    background: var(--grey-3);
+    color: var(--black);
+    border: 1px solid var(--grey-2);
+    border-radius: var(--radius-sm);
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 99999;
+}
+
+.file-drag-preview .preview-icon {
+    display: inline-flex;
+    align-items: center;
+    font-size: 1.1rem;
+}
+
+.file-drag-preview .preview-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#goBackDropTarget.drop-target {
+    outline: 2px solid var(--blue);
+    outline-offset: 3px;
+    background: var(--blue-light) !important;
+}
+
+/* Media information */
+.media-inspector {
+    min-width: 0;
+    margin-top: 0.5rem;
+    padding-top: 0.4rem;
+    border-top: 1px solid var(--grey-3);
+}
+
+.media-inspector-heading {
+    margin: 4px 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.media-track-heading {
+    margin: 8px 0 2px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.media-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    margin: 4px 0 8px;
+}
+
+.media-meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--grey-3);
+    font-size: 0.82rem;
+    line-height: 1.35;
+}
+
+.media-meta-row span {
+    color: var(--grey-1);
+    flex-shrink: 0;
+    font-size: 0.78rem;
+}
+
+.media-meta-row strong {
+    text-align: right;
+    overflow-wrap: anywhere;
+    font-size: 0.82rem;
+    font-weight: 500;
+}
+
+.media-track-card {
+    margin: 4px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.media-track-card > strong {
+    display: block;
+    padding: 4px 6px 1px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.media-inspector-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    margin-top: 0.5rem;
+    padding: 0.4rem 0;
+    color: var(--grey-1);
+    font-size: 0.76rem;
+    line-height: 1.4;
+}
+
+/* Media tabs */
+.media-tab-bar {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--grey-2);
+    margin: 0.5rem 0;
+    scrollbar-width: thin;
+}
+
+.media-tab {
+    flex: 0 0 auto;
+    padding: 0.4rem 0.7rem;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--grey-1);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.media-tab:hover {
+    color: var(--black);
+}
+
+.media-tab.active {
+    color: var(--blue);
+    border-bottom-color: var(--blue);
+}
+
+.media-tab-panel {
+    display: none;
+    padding: 2px 0;
+}
+
+.media-tab-panel.active {
+    display: block;
+}
+
+/* Narrow screens */
+@media (max-width: 480px) {
+    .media-meta-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+
+/* ==========================================================================
+   File card popup (fileMenuOverlay) + generic dialogs
+   Pinned header (title + X) and footer (Cancel); only the middle scrolls.
+   Collapsed, the card looks like the original compact one.
+   ========================================================================== */
+.overlay {
+    height: 100dvh;
+    padding: 1rem;
+}
+
+.file-menu-modal,
+.dialog-modal {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-height: calc(100dvh - 2rem);
+}
+
+.file-menu-modal {
+    max-width: 340px;
+    transition: max-width 0.25s ease;
+}
+
+/* Widen a little while the media details are open */
+.file-menu-modal:has(.media-collapse[open]) {
+    max-width: 440px;
+}
+
+.file-menu-modal .modal-header,
+.file-menu-modal .modal-footer,
+.dialog-modal .modal-header,
+.dialog-modal .dialog-footer {
+    flex-shrink: 0;
+}
+
+.file-menu-scroll,
+.dialog-modal > .modal-actions {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+/* Collapsible media metadata (closed by default) */
+.media-collapse {
+    margin-top: 0.1rem;
+    border-top: 1px solid var(--grey-3);
+}
+
+.media-collapse > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.55rem 0.25rem;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--grey-1);
+    border-radius: var(--radius-sm);
+    transition: color var(--transition);
+}
+
+.media-collapse > summary::-webkit-details-marker {
+    display: none;
+}
+
+.media-collapse > summary:hover {
+    color: var(--blue);
+}
+
+.media-collapse > summary:focus-visible {
+    outline: none;
+    box-shadow: var(--btn-focus-ring);
+}
+
+.media-collapse > summary span {
+    flex: 1;
+}
+
+.media-collapse-chevron {
+    transition: transform var(--transition);
+}
+
+.media-collapse[open] .media-collapse-chevron {
+    transform: rotate(180deg);
+}
+
+/* The open panel has its own capped scroll so the buttons below stay in reach */
+.media-collapse .media-inspector {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+    max-height: min(220px, 28dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+@media (max-height: 520px) {
+    .media-collapse .media-inspector {
+        max-height: 26dvh;
+    }
+}

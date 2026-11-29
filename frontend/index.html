@@ -140,12 +140,12 @@
   </div>
 
   <div id="fileMenuOverlay" class="overlay" style="display: none;">
-    <div class="modal">
+    <div class="modal file-menu-modal">
       <div class="modal-header">
         <h3 id="menuTitle">Filename</h3>
         <button class="modal-close-btn" onclick="closeMenu()" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
       </div>
-      <div class="modal-actions">
+      <div class="modal-actions file-menu-scroll">
 
         <div id="menuInfoContent"
           style="font-size: 0.9rem; line-height: 1.8; color: var(--black); padding: 0.5rem 0 1rem 0; direction: ltr; text-align: left;">
@@ -159,7 +159,7 @@
           <button onclick="renameFile()" class="btn-blue"><i class="bi bi-pencil" aria-hidden="true"></i> Rename</button>
           <button onclick="generateThumbnail()" class="btn-blue"><i class="bi bi-image" aria-hidden="true"></i> Create Thumbnail</button>
           <button onclick="moveFile()" class="btn-blue"><i class="bi bi-folder-symlink" aria-hidden="true"></i> Move To...</button>
-          <button onclick="copyFile()" class="btn-blue"><i class="bi bi-copy" aria-hidden="true"></i> Copy To...</button> <div class="action-divider"></div>
+          <button onclick="copyFile()" class="btn-blue"><i class="bi bi-copy" aria-hidden="true"></i> Copy To...</button>
           <div class="action-divider"></div>
           <button onclick="deleteFile()" class="btn-danger" style="background: var(--danger-light);"><i class="bi bi-trash3" aria-hidden="true"></i> Delete</button>
         </div>

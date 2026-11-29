@@ -4,15 +4,15 @@ const session = require('express-session');
 const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const sizeOf = require('image-size');
+const { execFile } = require('child_process');
 
 const { getFileIcon, EXT_ICON } = require('./frontend/utils.js');
 
 const app = express();
 app.use((req, res, next) => {
-    console.log(`${req.method} ${req.url}`);
-    next();
+  console.log(`${req.method} ${req.url}`);
+  next();
 });
 
 // Read from .env
@@ -22,6 +22,112 @@ const STORAGE_ROOT = path.resolve(__dirname, envStoragePath);
 const JELLYFIN_URL = process.env.JELLYFIN_URL
 const JELLYFIN_API_KEY = process.env.API_KEY
 const AUDIT_LOG_FILE = path.join(__dirname, 'jellybeans-audit.log');
+
+const undoHistory = [];
+const UNDO_HISTORY_LIMIT = 100;
+
+function rememberUndo(req, entry) {
+  const recorded = {
+    ...entry,
+    user: req.session.username,
+    timestamp: Date.now()
+  };
+
+  undoHistory.push(recorded);
+
+  if (undoHistory.length > UNDO_HISTORY_LIMIT) {
+    undoHistory.shift();
+  }
+
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${units[unit]}`;
+}
+
+// Avoid following symlinks and cap recursion depth to keep folder-size scans predictable.
+async function getDirectorySize(directory, depth = 0) {
+  if (depth > 64) return 0;
+  let total = 0;
+  let entries;
+  try {
+    entries = await fs.promises.readdir(directory, { withFileTypes: true });
+  } catch (_) {
+    return 0;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const full = path.join(directory, entry.name);
+    try {
+      if (entry.isDirectory()) total += await getDirectorySize(full, depth + 1);
+      else if (entry.isFile()) total += (await fs.promises.stat(full)).size;
+    } catch (_) { /* inaccessible entries do not abort the listing */ }
+  }
+  return total;
+}
+
+function probeVideo(fullPath) {
+  return new Promise(resolve => {
+    execFile('ffprobe', [
+      '-v', 'error',
+      '-show_entries',
+      'format=format_name,duration,size,bit_rate:stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate,channels,channel_layout:stream_tags=language',
+      '-of', 'json',
+      fullPath
+    ], { timeout: 15000, maxBuffer: 5 * 1024 * 1024 }, (error, stdout) => {
+      if (error) return resolve(null);
+      try {
+        const parsed = JSON.parse(stdout);
+        const format = parsed.format || {};
+        const streams = parsed.streams || [];
+        const video = streams.find(s => s.codec_type === 'video');
+        const audio = streams.filter(s => s.codec_type === 'audio').map(s => ({
+          codec: s.codec_name || 'Unknown',
+          language: (s.tags && s.tags.language) || 'Undetermined',
+          channels: s.channel_layout || (s.channels ? `${s.channels} channels` : '—'),
+          bitrate: s.bit_rate ? formatBytes(Number(s.bit_rate)) + '/s' : '—'
+        }));
+        const subtitles = streams.filter(s => s.codec_type === 'subtitle').map(s => ({
+          codec: s.codec_name || 'Unknown',
+          language: (s.tags && s.tags.language) || 'Undetermined'
+        }));
+        const fps = video && video.avg_frame_rate && video.avg_frame_rate !== '0/0'
+          ? (() => {
+            const [n, d] = video.avg_frame_rate.split('/').map(Number);
+            return d ? `${(n / d).toFixed(3)} fps` : '—';
+          })()
+          : '—';
+        return resolve({
+          container: format.format_name || '—',
+          duration: Number.isFinite(Number(format.duration))
+            ? new Date(Number(format.duration) * 1000).toISOString().slice(11, 19)
+            : '—',
+          size: format.size ? formatBytes(Number(format.size)) : '—',
+          bitrate: format.bit_rate ? formatBytes(Number(format.bit_rate)) + '/s' : '—',
+          video: video ? {
+            codec: video.codec_name || 'Unknown',
+            resolution: video.width && video.height ? `${video.width} × ${video.height}` : '—',
+            framerate: fps,
+            bitrate: video.bit_rate ? formatBytes(Number(video.bit_rate)) + '/s' : '—'
+          } : null,
+          audio,
+          subtitles
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  });
+}
 
 // Comma-separated folders (relative to STORAGE_PATH) that regular users can't see or touch.
 // Sub-folders are included automatically. Admins are not restricted.
@@ -83,7 +189,6 @@ const preventUrlHopping = (req, res, next) => {
   // If accessing a deeper folder, check if they clicked a link from our GUI to get here
   const referer = req.headers.referer;
   if (!referer || !referer.includes(req.get('host'))) {
-    console.log("Blocked URL Hop attempt to:", req.path);
     return res.redirect('/explorer/');
   }
 
@@ -334,6 +439,11 @@ app.post('/api/rename', reqLogin, (req, res) => {
 
   try {
     fs.renameSync(fullPath, newFullPath);
+    rememberUndo(req, {
+      type: 'rename',
+      from: targetPath,
+      to: path.relative(STORAGE_ROOT, newFullPath).split(path.sep).join('/')
+    });
     logActivity(req, 'rename', { old: targetPath, new: newName });
     res.sendStatus(200);
   } catch (err) {
@@ -401,6 +511,7 @@ app.post('/api/move', reqLogin, (req, res) => {
 
   try {
     fs.renameSync(fullOldPath, fullNewPath);
+    rememberUndo(req, { type: 'move', from: oldPath, to: newPath });
     logActivity(req, 'move', { old: oldPath, new: newPath });
     res.sendStatus(200);
   } catch (err) {
@@ -525,6 +636,41 @@ app.get('/activity', reqLogin, (req, res) => {
   res.sendFile(path.join(__dirname, 'frontend', 'activity.html'));
 });
 
+app.get('/api/undo-status', reqLogin, (req, res) => {
+  const latest = [...undoHistory].reverse().find(entry => entry.user === req.session.username);
+  res.json({ available: !!latest, action: latest ? latest.type : null, timestamp: latest ? latest.timestamp : null });
+});
+
+app.post('/api/undo', reqLogin, (req, res) => {
+  const entryIndex = undoHistory.map(item => item.user).lastIndexOf(req.session.username);
+  const entry = entryIndex >= 0 ? undoHistory[entryIndex] : null;
+  if (!entry) return res.status(404).json({ error: 'Nothing to undo' });
+
+  const sourcePath = path.join(STORAGE_ROOT, entry.to);
+  const destinationPath = path.join(STORAGE_ROOT, entry.from);
+  if (!sourcePath.startsWith(STORAGE_ROOT + path.sep) ||
+    !destinationPath.startsWith(STORAGE_ROOT + path.sep) ||
+    isInvisiblePath(req, sourcePath) || isInvisiblePath(req, destinationPath)) {
+    return res.status(403).send('Forbidden');
+  }
+  if (!fs.existsSync(sourcePath)) return res.status(404).json({ error: 'The moved item no longer exists' });
+  if (fs.existsSync(destinationPath)) return res.status(409).json({ error: 'The original location is occupied' });
+
+  try {
+    console.log('[UNDO SERVER] Moving back:', {
+      sourcePath,
+      destinationPath
+    });
+    fs.renameSync(sourcePath, destinationPath);
+    undoHistory.splice(entryIndex, 1);
+    logActivity(req, 'undo', { action: entry.type, from: entry.to, to: entry.from });
+    res.json({ undone: entry.type, path: entry.from });
+  } catch (err) {
+    console.error('[Undo Error]', err.message);
+    res.status(500).json({ error: 'Could not undo the operation' });
+  }
+});
+
 app.get(['/api/info/', '/api/info/*requestedPath'], reqLogin, async (req, res) => {
   let requestedPath = req.params.requestedPath || '';
   if (Array.isArray(requestedPath)) requestedPath = requestedPath.join('/');
@@ -555,6 +701,12 @@ app.get(['/api/info/', '/api/info/*requestedPath'], reqLogin, async (req, res) =
         const content = fs.readFileSync(fullPath, 'utf8');
         info.words = content.trim().split(/\s+/).length;
       } catch (e) { }
+    }
+
+    const videoExtensions = new Set(['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'wmv', 'm4v', 'mpg', 'mpeg', 'ts', 'm2ts']);
+    if (videoExtensions.has(ext) && stats.isFile()) {
+      info.media = await probeVideo(fullPath);
+      info.mediaToolAvailable = !!info.media;
     }
 
     res.json(info);
@@ -921,7 +1073,7 @@ app.get(['/explorer/', '/explorer/*currentPath'], async (req, res) => {
       return a.name.localeCompare(b.name);
     });
 
-    const htmlItems = items.map(item => {
+    const htmlItems = (await Promise.all(items.map(async item => {
       const isDir = item.isDirectory();
       const icon = isDir ? '<i class="bi bi-folder-fill" aria-hidden="true"></i>' : getFileIcon(item.name);
       const itemPath = path.posix.join(currentPath, item.name);
@@ -940,24 +1092,33 @@ app.get(['/explorer/', '/explorer/*currentPath'], async (req, res) => {
         fileMtime = stat.mtimeMs;
       } catch (e) { }
 
+      if (isDir) fileSize = await getDirectorySize(path.join(fullDir, item.name));
+
       return `
         <a href="${href}" ${onClick} class="file-card" data-path="${safePath}" data-isdir="${isDir}" data-size="${fileSize}" data-mtime="${fileMtime}">
           <div class="card-checkbox"></div>
           <div class="icon">${icon}</div>
           <div class="name" dir="auto"><span class="file-display-name">${item.name}</span></div>
+          ${isDir ? `<div class="folder-size"><i class="bi bi-hdd" aria-hidden="true"></i> ${formatBytes(fileSize)}</div>` : ''}
         </a>
       `;
-    }).join('');
+    }))).join('');
 
     let topActions = '';
 
     if (currentPath.length > 0) {
       const parentPath = path.posix.dirname(currentPath);
       const parentLink = parentPath === '.' ? '/explorer/' : `/explorer/${parentPath}`;
-      topActions += `<a href="${parentLink}" style="text-decoration: none; padding: 0.45rem 1.2rem; background: var(--grey-3); color: var(--black); border-radius: var(--radius-full); font-size: 0.85rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem;"><i class="bi bi-arrow-left" aria-hidden="true"></i> Go Back</a>`;
+      topActions += `<a
+        id="goBackDropTarget"
+        href="${parentLink}"
+        data-drop-parent="${parentPath === '.' ? '' : parentPath}"
+        style="text-decoration: none; padding: 0.45rem 1.2rem; background: var(--grey-3); color: var(--black); border-radius: var(--radius-full); font-size: 0.85rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem;">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Go Back </a>`;
     } else {
       topActions += `<a href="/logout" style="text-decoration: none; padding: 0.45rem 1.2rem; background: var(--danger-light); color: var(--danger); border-radius: var(--radius-full); font-size: 0.85rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem;"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Logout</a>`;
     }
+    topActions += `<button id="undoActionBtn" onclick="undoLastOperation()" class="btn-action-primary" title="Undo the most recent move or rename" disabled><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Undo</button>`;
     topActions += `<button onclick="createFolder()" style="padding: 0.45rem 1.2rem; background: var(--blue-light); color: var(--blue); border: none; border-radius: var(--radius-full); font-size: 0.85rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem; font-family: var(--font);"><i class="bi bi-folder-plus" aria-hidden="true"></i> New Folder</button>`;
     topActions += `<a href="/activity" style="text-decoration: none; padding: 0.45rem 1.2rem; background: var(--grey-3); color: var(--black); border-radius: var(--radius-full); font-size: 0.85rem; font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; font-family: var(--font);"><i class="bi bi-activity" aria-hidden="true"></i> Activity Log</a>`;
     topActions += `<button onclick="refreshLibrary()" class="btn-action-primary" style="margin-left: auto; width: 34px; height: 34px; padding: 0; justify-content: center; font-size: 1.1rem;" title="Refresh Library"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>`; let htmlTemplate = fs.readFileSync(path.join(__dirname, 'frontend', 'index.html'), 'utf8');
