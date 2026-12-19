@@ -1166,29 +1166,18 @@ body.select-mode .card-checkbox {
     box-shadow: 0 3px 9px rgba(244, 33, 46, 0.20);
 }
 
-.btn-bulk-success {
-    color: #FFFFFF;
-    background: var(--success);
-    border-color: var(--success);
-}
-
-.btn-bulk-success:hover {
-    background: var(--success-hover);
-    border-color: var(--success-hover);
-    box-shadow: 0 3px 9px rgba(40, 167, 69, 0.20);
-}
-
-/* Dark text on yellow for readable contrast. */
+.btn-bulk-success,
 .btn-bulk-warning {
-    color: #332600;
-    background: var(--warning);
-    border-color: var(--warning);
+    color: #FFFFFF;
+    background: var(--blue);
+    border-color: var(--blue);
 }
 
+.btn-bulk-success:hover,
 .btn-bulk-warning:hover {
-    background: #E5AD00;
-    border-color: #E5AD00;
-    box-shadow: 0 3px 9px rgba(255, 193, 7, 0.20);
+    background: var(--blue-hover);
+    border-color: var(--blue-hover);
+    box-shadow: 0 3px 9px rgba(29, 161, 242, 0.22);
 }
 
 .btn-bulk-cancel {

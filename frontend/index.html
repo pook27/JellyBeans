@@ -14,6 +14,7 @@
   <span id="bulk-count">0 Chosen</span>
   <div style="display: flex; gap: 0.5rem;">
     <button onclick="selectAllFiles()" class="btn-bulk-success"><i class="bi bi-check2-square" aria-hidden="true"></i> Select All</button>
+    <button id="bulk-rename-btn" onclick="bulkRename()" class="btn-bulk-primary" style="display: none;"><i class="bi bi-pencil" aria-hidden="true"></i> Rename</button>
     <button onclick="bulkMove()" class="btn-bulk-primary"><i class="bi bi-folder-symlink" aria-hidden="true"></i> Move</button>
     <button onclick="bulkThumbnail()" class="btn-bulk-warning"><i class="bi bi-image" aria-hidden="true"></i> Thumbnails</button>
     <button onclick="bulkDelete()" class="btn-bulk-danger"><i class="bi bi-trash3" aria-hidden="true"></i> Delete</button>

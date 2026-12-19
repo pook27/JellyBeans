@@ -1329,7 +1329,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 lastSelectedCardIndex = currentIndex;
-                updateBulkActionBar();
+
+                // Nothing left selected -> leave select mode automatically
+                if (selectedFiles.size === 0) {
+                    toggleSelectMode();
+                } else {
+                    updateBulkActionBar();
+                }
             }
         }, true); // <-- "true" enables the capture phase
     }
@@ -1604,6 +1610,12 @@ function updateBulkActionBar() {
         thumbnailBtn.style.display = hasFileSelected ? 'inline-block' : 'none';
     }
 
+    // Rename only makes sense for exactly one selected file / folder
+    const renameBtn = document.getElementById('bulk-rename-btn');
+    if (renameBtn) {
+        renameBtn.style.display = selectedFiles.size === 1 ? 'inline-block' : 'none';
+    }
+
     if (isSelectMode && selectedFiles.size > 0) {
         bar.classList.add('visible');
     } else {
@@ -1627,7 +1639,13 @@ function selectAllFiles() {
             card.classList.add('selected');
         }
     });
-    updateBulkActionBar();
+
+    // "Select All" toggled off -> nothing selected, so leave select mode
+    if (selectedFiles.size === 0 && isSelectMode) {
+        toggleSelectMode();
+    } else {
+        updateBulkActionBar();
+    }
 }
 
 async function bulkDelete() {
@@ -1671,6 +1689,58 @@ async function bulkDelete() {
         alert('An error occurred while deleting some files.');
         window.location.reload();
     }
+}
+
+async function bulkRename() {
+    if (selectedFiles.size !== 1) return;
+
+    const oldPath = Array.from(selectedFiles)[0];
+    const card = document.querySelector(`.file-card[data-path="${CSS.escape(oldPath)}"]`);
+    const isDir = card ? card.dataset.isdir === 'true' : false;
+    const oldName = oldPath.split('/').pop();
+    const parentDir = oldPath.includes('/') ? oldPath.substring(0, oldPath.lastIndexOf('/')) : '';
+    const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    // Folders have no extension; for files keep the extension unless the user types one
+    const lastDotIndex = oldName.lastIndexOf('.');
+    const hasExt = !isDir && lastDotIndex > 0;
+    const baseName = hasExt ? oldName.substring(0, lastDotIndex) : oldName;
+    const extension = hasExt ? oldName.substring(lastDotIndex) : '';
+
+    let newName = await openDialog({
+        title: isDir ? 'Rename Folder' : 'Rename',
+        body: `<div class="dialog-field">
+                 <label class="dialog-label">${isDir ? 'New folder name' : 'New filename'}</label>
+                 <input id="dialogInput" class="dialog-input" type="text" value="${esc(baseName)}" autocomplete="off">
+               </div>`,
+        confirmLabel: 'Rename'
+    });
+    if (!newName || newName === baseName || newName === oldName) return;
+    if (extension && !newName.toLowerCase().endsWith(extension.toLowerCase())) {
+        newName += extension;
+    }
+    if (newName === oldName) return;
+
+    if (/[\\/]/.test(newName)) {
+        await openDialog({ title: 'Error', body: '<p class="dialog-msg">A name cannot contain slashes.</p>', confirmLabel: 'OK' });
+        return;
+    }
+
+    // Don't silently overwrite an item that is already visible with that name
+    const newPath = parentDir ? `${parentDir}/${newName}` : newName;
+    if (document.querySelector(`.file-card[data-path="${CSS.escape(newPath)}"]`)) {
+        await openDialog({ title: 'Error', body: '<p class="dialog-msg">An item with that name already exists here.</p>', confirmLabel: 'OK' });
+        return;
+    }
+
+    const res = await fetch('/api/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: oldPath, newName })
+    });
+
+    if (res.ok) window.location.reload();
+    else await openDialog({ title: 'Error', body: `<p class="dialog-msg">Could not rename ${isDir ? 'folder' : 'file'}.</p>`, confirmLabel: 'OK' });
 }
 
 async function bulkMove() {
